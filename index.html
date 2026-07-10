@@ -433,6 +433,23 @@
       font-weight: 900;
     }
 
+    .map-btn {
+      background: #ecfdf3;
+      color: #067647;
+      border: 1px solid #abefc6;
+    }
+
+    .station-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .station-title-row h3 {
+      margin: 0 0 6px;
+    }
+
     .card-head {
       padding: 16px 16px 12px;
       border-bottom: 1px solid var(--border);
@@ -517,6 +534,85 @@
       font-size: 12px;
       font-weight: 700;
       margin-top: 2px;
+    }
+
+
+    .bus-route-group {
+      border-bottom: 1px dashed var(--border);
+      background: #fff;
+    }
+
+    .bus-route-group:last-child { border-bottom: 0; }
+
+    .bus-route-group summary {
+      list-style: none;
+      cursor: pointer;
+    }
+
+    .bus-route-group summary::-webkit-details-marker { display: none; }
+
+    .bus-route-summary {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 12px;
+      align-items: center;
+      padding: 12px 0;
+    }
+
+    .bus-route-summary .eta-dest small::after {
+      content: '  點擊查看未來 3 班';
+      color: #175cd3;
+      font-weight: 900;
+    }
+
+    .bus-route-group[open] .bus-route-summary {
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4px;
+    }
+
+    .bus-trip-list {
+      padding: 4px 0 10px 68px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .bus-trip-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .bus-trip-row small {
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .bus-trip-row strong {
+      color: var(--primary-2);
+      white-space: nowrap;
+    }
+
+    @media (max-width: 520px) {
+      .bus-route-summary {
+        grid-template-columns: auto 1fr;
+        gap: 8px;
+      }
+
+      .bus-route-summary .eta-time {
+        grid-column: 1 / -1;
+        text-align: left;
+        font-size: 17px;
+        padding-left: 0;
+      }
+
+      .bus-trip-list {
+        padding-left: 0;
+      }
     }
 
 
@@ -687,8 +783,6 @@
   </style>
 </head>
 <body>
-
-
   <main class="container">
     <div class="toolbar">
       <div class="status-row" id="summaryBadges">
@@ -1124,7 +1218,11 @@
         return;
       }
 
-      cards.push({ id: crypto.randomUUID(), type: 'bus', name, operator, stopId, route, serviceType });
+      const stopMeta = Array.isArray(kmbStopCache) ? kmbStopCache.find(stop => String(stop.stop) === String(stopId)) : null;
+      const lat = stopMeta?.lat || '';
+      const lon = stopMeta?.long || stopMeta?.lon || '';
+
+      cards.push({ id: crypto.randomUUID(), type: 'bus', name, operator, stopId, route, serviceType, lat, lon });
       $('busName').value = '';
       $('busStopId').value = '';
       $('busRoute').value = '';
@@ -1323,7 +1421,9 @@
           name: `${station.tc || station.en}｜${formatDistance(station.distance)}`,
           stationId: station.id,
           withSpecial: true,
-          distance: station.distance
+          distance: station.distance,
+          lat: station.lat,
+          lon: station.lon
         })),
         ...nearbyKmb.slice(0, NEARBY_MAX_KMB).map(stop => ({
           id: `nearby-kmb-${stop.stop}`,
@@ -1333,7 +1433,9 @@
           stopId: stop.stop,
           route: '',
           serviceType: '1',
-          distance: stop.distance
+          distance: stop.distance,
+          lat: stop.lat,
+          lon: stop.long || stop.lon
         }))
       ];
     }
@@ -1702,16 +1804,17 @@
       const rows = list
         .filter(x => x && (x.eta || x.rmk_tc || x.rmk_en))
         .sort((a, b) => String(a.eta || '').localeCompare(String(b.eta || '')))
-        .slice(0, 8)
         .map(item => ({
           route: item.route || card.route || '-',
           dest: item.dest_tc || item.dest_sc || item.dest_en || '-',
           eta: item.eta ? formatEta(item.eta) : (item.rmk_tc || item.rmk_en || '-'),
           timeSmall: item.eta ? formatTime(item.eta) : '',
-          meta: [getOperatorName(card.operator), item.dir ? `方向 ${item.dir}` : '', item.seq ? `站序 ${item.seq}` : '', item.rmk_tc || item.rmk_en || ''].filter(Boolean).join('｜')
+          rawEta: item.eta || '',
+          meta: [getOperatorName(card.operator), item.dir ? `方向 ${item.dir}` : '', item.seq ? `站序 ${item.seq}` : '', item.rmk_tc || item.rmk_en || ''].filter(Boolean).join('｜'),
+          groupKey: [item.route || card.route || '-', item.dest_tc || item.dest_sc || item.dest_en || '-', item.dir || ''].join('|')
         }));
 
-      const body = rows.length ? rows.map(renderEtaRow).join('') : '<div class="empty">沒有可顯示的巴士 ETA。請檢查 Stop ID、Route 或 Service Type。</div>';
+      const body = rows.length ? renderBusRouteGroups(card, rows) : '<div class="empty">沒有可顯示的巴士 ETA。請檢查 Stop ID、Route 或 Service Type。</div>';
       return shellRenderer(card, body, `Stop ID：${card.stopId}${card.route ? `｜Route：${card.route}` : ''}`);
     }
 
@@ -1736,7 +1839,10 @@
         <article class="dashboard-card" draggable="true" data-card-id="${escapeHtml(card.id)}">
           <div class="card-head">
             <div>
-              <h3>${escapeHtml(card.name)}</h3>
+              <div class="station-title-row">
+                <h3>${escapeHtml(card.name)}</h3>
+                <button class="mini-btn map-btn" onclick="openStationMap('${escapeHtml(card.id)}', 'my')" title="在 Google Maps 查看位置">地圖</button>
+              </div>
               <div class="meta">${escapeHtml(subMeta || fallbackMeta)}</div>
             </div>
             <div class="card-actions">
@@ -1764,7 +1870,10 @@
         <article class="dashboard-card" data-card-id="${escapeHtml(card.id)}">
           <div class="card-head">
             <div>
-              <h3>${escapeHtml(card.name)}</h3>
+              <div class="station-title-row">
+                <h3>${escapeHtml(card.name)}</h3>
+                <button class="mini-btn map-btn" onclick="openStationMap('${escapeHtml(card.id)}', 'nearby')" title="在 Google Maps 查看位置">地圖</button>
+              </div>
               <div class="meta">${escapeHtml(subMeta || fallbackMeta)}${distanceHtml}</div>
             </div>
             <div class="card-actions">
@@ -1835,6 +1944,61 @@
       `;
     }
 
+    const expandedBusRouteKeys = new Set();
+
+    function setBusRouteExpanded(key, isOpen) {
+      if (isOpen) expandedBusRouteKeys.add(key);
+      else expandedBusRouteKeys.delete(key);
+    }
+
+    function renderBusRouteGroups(card, rows) {
+      const groups = new Map();
+      rows.forEach(row => {
+        const key = row.groupKey || `${row.route}|${row.dest}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+      });
+
+      return [...groups.entries()]
+        .sort((a, b) => String(a[1][0]?.rawEta || '').localeCompare(String(b[1][0]?.rawEta || '')))
+        .slice(0, 8)
+        .map(([key, items]) => renderBusRouteGroup(card, key, items.slice(0, 3)))
+        .join('');
+    }
+
+    function renderBusRouteGroup(card, key, items) {
+      const first = items[0] || {};
+      const safeKey = `${card.id}|${key}`;
+      const isOpen = expandedBusRouteKeys.has(safeKey) ? ' open' : '';
+      const detailRows = items.map((item, index) => `
+        <div class="bus-trip-row">
+          <small>第 ${index + 1} 班${item.timeSmall ? `｜${escapeHtml(item.timeSmall)}` : ''}</small>
+          <strong>${escapeHtml(item.eta || '-')}</strong>
+        </div>
+      `).join('');
+
+      return `
+        <details class="bus-route-group"${isOpen} ontoggle="setBusRouteExpanded('${escapeHtml(safeKey)}', this.open)">
+          <summary>
+            <div class="bus-route-summary">
+              <div class="route-pill">${escapeHtml(first.route || '-')}</div>
+              <div class="eta-dest">
+                <strong>往 ${escapeHtml(first.dest || '-')}</strong>
+                <small>${escapeHtml(first.meta || '')}</small>
+              </div>
+              <div class="eta-time">
+                ${escapeHtml(first.eta || '-')}
+                ${first.timeSmall ? `<small>${escapeHtml(first.timeSmall)}</small>` : ''}
+              </div>
+            </div>
+          </summary>
+          <div class="bus-trip-list">
+            ${detailRows || '<div class="empty">沒有更多班次資料。</div>'}
+          </div>
+        </details>
+      `;
+    }
+
     function renderEtaRow(row) {
       return `
         <div class="eta-row">
@@ -1866,6 +2030,66 @@
       return date.toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' });
     }
 
+    function getCardLocation(card) {
+      if (!card) return null;
+
+      const cardLat = Number(card.lat);
+      const cardLon = Number(card.lon);
+      if (Number.isFinite(cardLat) && Number.isFinite(cardLon)) {
+        return { lat: cardLat, lon: cardLon };
+      }
+
+      if (card.type === 'lrt') {
+        const coords = LIGHT_RAIL_STATION_COORDS[String(card.stationId)];
+        if (coords) return { lat: Number(coords.lat), lon: Number(coords.lon) };
+      }
+
+      if (card.type === 'bus' && Array.isArray(kmbStopCache)) {
+        const stop = kmbStopCache.find(item => String(item.stop) === String(card.stopId));
+        if (stop) {
+          const lat = Number(stop.lat);
+          const lon = Number(stop.long || stop.lon);
+          if (Number.isFinite(lat) && Number.isFinite(lon)) return { lat, lon };
+        }
+      }
+
+      return null;
+    }
+
+    function openStationMap(cardId, scope = 'my') {
+      const source = scope === 'nearby' ? nearbyCards : cards;
+      const card = source.find(item => String(item.id) === String(cardId));
+      if (!card) return;
+
+      let url = '';
+
+      // Light Rail station coordinates in this single-file demo are only used for nearby distance sorting.
+      // For Google Maps, a station-name search is more accurate than opening approximate built-in coordinates.
+      if (card.type === 'lrt') {
+        const station = LIGHT_RAIL_STATIONS.find(item => String(item.id) === String(card.stationId));
+        const cleanCardName = String(card.name || '').split('｜')[0].trim();
+        const stationName = station?.tc || station?.en || cleanCardName || '輕鐵站';
+        const query = `${stationName} 輕鐵站 香港`;
+        url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+
+      const location = getCardLocation(card);
+      if (location) {
+        url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${location.lat},${location.lon}`)}`;
+      } else {
+        const query = [
+          card.name,
+          'Bus Stop Hong Kong',
+          card.stopId ? `stop ${card.stopId}` : ''
+        ].filter(Boolean).join(' ');
+        url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      }
+
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
     function getOperatorName(operator) {
       if (operator === 'kmb-stop') return 'KMB/LWB';
       if (operator === 'kmb-route-stop') return 'KMB/LWB';
@@ -1873,6 +2097,8 @@
       return 'Bus';
     }
 
+    window.setBusRouteExpanded = setBusRouteExpanded;
+    window.openStationMap = openStationMap;
     window.removeCard = removeCard;
     window.useLightRailStopSearchResult = useLightRailStopSearchResult;
     window.useKmbStopSearchResult = useKmbStopSearchResult;
