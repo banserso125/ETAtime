@@ -522,12 +522,11 @@
 
     .platform-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(260px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
       align-items: start;
-      overflow-x: auto;
-      padding-bottom: 4px;
-      -webkit-overflow-scrolling: touch;
+      overflow: visible;
+      padding-bottom: 0;
     }
 
     .platform-group {
@@ -564,6 +563,90 @@
     .platform-group .eta-row {
       padding-left: 12px;
       padding-right: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .dashboard-card {
+        min-height: 0;
+      }
+
+      .card-head {
+        grid-template-columns: 1fr;
+        gap: 8px;
+        padding: 12px;
+      }
+
+      .card-actions {
+        justify-content: flex-start;
+      }
+
+      .card-body {
+        padding: 8px;
+      }
+
+      .platform-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+      }
+
+      .platform-group {
+        border-radius: 12px;
+      }
+
+      .platform-title {
+        padding: 8px 6px;
+        gap: 4px;
+        font-size: 12px;
+      }
+
+      .platform-title small {
+        display: none;
+      }
+
+      .platform-group .eta-row {
+        grid-template-columns: 34px minmax(0, 1fr);
+        gap: 6px;
+        padding: 8px 6px;
+        align-items: start;
+      }
+
+      .platform-group .route-pill {
+        min-width: 34px;
+        border-radius: 9px;
+        padding: 6px 4px;
+        font-size: 12px;
+      }
+
+      .platform-group .eta-dest {
+        min-width: 0;
+      }
+
+      .platform-group .eta-dest strong {
+        font-size: 12px;
+        line-height: 1.25;
+        word-break: keep-all;
+      }
+
+      .platform-group .eta-dest small {
+        display: block;
+        font-size: 10px;
+        line-height: 1.25;
+      }
+
+      .platform-group .eta-time {
+        grid-column: 1 / -1;
+        text-align: left;
+        font-size: 14px;
+        line-height: 1.2;
+        white-space: normal;
+        padding-left: 40px;
+      }
+
+      .platform-group .eta-time small {
+        display: inline;
+        margin-left: 4px;
+        font-size: 10px;
+      }
     }
 
 
@@ -604,6 +687,7 @@
   </style>
 </head>
 <body>
+
 
   <main class="container">
     <div class="toolbar">
