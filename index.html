@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>香港實時交通 Dashboard</title>
+  <title>交通到站資訊</title>
   <style>
     :root {
       --bg: #f4f7fb;
@@ -604,19 +604,7 @@
   </style>
 </head>
 <body>
-  <header>
-    <div class="container">
-      <div class="hero">
-        <div>
-          <h1>香港實時交通 Dashboard</h1>
-        </div>
-        <div class="hero-stat">
-          <small>最後更新</small>
-          <strong id="lastUpdated">未更新</strong>
-        </div>
-      </div>
-    </div>
-  </header>
+
 
   <main class="container">
     <div class="toolbar">
@@ -627,13 +615,13 @@
       <div>
         <button class="btn-primary" id="openSettingsBtn">設定站點</button>
         <button class="btn-secondary" id="refreshBtn">立即刷新</button>
-        <button class="btn-ghost" id="resetBtn">重設示例</button>
+        <span class="badge" title="最後更新時間">最後更新：<strong id="lastUpdated">未更新</strong></span>
       </div>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Dashboard 顯示模式">
-      <button class="tab-btn active" id="myStationsTabBtn" type="button" role="tab" aria-selected="true">我的站點</button>
-      <button class="tab-btn" id="nearbyStationsTabBtn" type="button" role="tab" aria-selected="false">附近站點</button>
+      <button class="tab-btn" id="myStationsTabBtn" type="button" role="tab" aria-selected="false">我的站點</button>
+      <button class="tab-btn active" id="nearbyStationsTabBtn" type="button" role="tab" aria-selected="true">附近站點</button>
     </div>
 
     <div class="drawer-backdrop" id="drawerBackdrop"></div>
@@ -645,7 +633,7 @@
           <button class="btn-ghost" id="closeSettingsBtn">收埋</button>
         </div>
         <div class="panel-header">
-          <p>新增後會儲存在瀏覽器 localStorage，下次開同一個 HTML 都會保留。主畫面 Card 可用滑鼠拖拉排位。</p>
+          <p>新增後會儲存在瀏覽器 localStorage，下次開同一個網址都會保留。請避免使用無痕模式，否則瀏覽器可能會在關閉後清走設定。主畫面 Card 可用滑鼠拖拉排位。</p>
         </div>
 
         <div class="section">
@@ -754,23 +742,23 @@
       </aside>
 
       <section>
-        <div class="tab-panel active" id="myStationsPanel" role="tabpanel">
+        <div class="tab-panel" id="myStationsPanel" role="tabpanel">
           <div class="dash-grid" id="dashboardGrid"></div>
         </div>
 
-        <div class="tab-panel" id="nearbyStationsPanel" role="tabpanel">
+        <div class="tab-panel active" id="nearbyStationsPanel" role="tabpanel">
           <div class="nearby-controls">
             <div>
               <label for="nearbyRadius">附近搜尋半徑</label>
               <input id="nearbyRadius" type="number" min="200" max="2000" step="100" value="700" />
               <div class="note">附近站點只會臨時顯示，不會加入或覆蓋「我的站點」設定。瀏覽器需要允許定位。</div>
             </div>
-            <button class="btn-primary" id="findNearbyBtn">自動搵附近站</button>
+            <button class="btn-primary" id="findNearbyBtn">重新定位附近站</button>
             <button class="btn-secondary" id="refreshNearbyBtn">刷新附近 ETA</button>
           </div>
           <div class="nearby-status" id="nearbyStatus"></div>
           <div class="dash-grid" id="nearbyDashboardGrid">
-            <div class="empty">按「自動搵附近站」後，系統會根據你的位置顯示附近輕鐵及 KMB 巴士站。</div>
+            <div class="loading-box">正在準備自動搜尋附近站點...</div>
           </div>
         </div>
 
@@ -932,13 +920,10 @@
       '920': { lat: 22.3813, lon: 113.9789 }
     };
 
-    const defaultCards = [
-      { id: crypto.randomUUID(), type: 'lrt', name: '輕鐵示例站', stationId: '600', withSpecial: true },
-      { id: crypto.randomUUID(), type: 'bus', name: 'KMB 示例巴士站', operator: 'kmb-stop', stopId: '', route: '', serviceType: '1' }
-    ];
+    const defaultCards = [];
 
     let cards = loadCards();
-    let activeTab = 'my';
+    let activeTab = 'nearby';
     let nearbyCards = [];
     let lastNearbyPosition = null;
 
@@ -956,12 +941,13 @@
     $('nearbyStationsTabBtn').addEventListener('click', () => switchTab('nearby'));
     $('findNearbyBtn').addEventListener('click', findNearbyStations);
     $('refreshNearbyBtn').addEventListener('click', refreshNearbyDashboard);
-    $('resetBtn').addEventListener('click', resetCards);
     $('busOperator').addEventListener('change', updateBusInputs);
 
     updateBusInputs();
     renderSettings();
     refreshDashboard();
+    switchTab('nearby');
+    setTimeout(findNearbyStations, 350);
     setInterval(() => {
       if (activeTab === 'nearby' && lastNearbyPosition) refreshNearbyDashboard();
       else refreshDashboard();
@@ -1071,13 +1057,6 @@
       refreshDashboard();
     }
 
-    function resetCards() {
-      if (!confirm('是否重設為示例設定？現有設定會被清除。')) return;
-      cards = defaultCards.map(x => ({ ...x, id: crypto.randomUUID() }));
-      saveCards();
-      renderSettings();
-      refreshDashboard();
-    }
 
     function updateBusInputs() {
       const operator = $('busOperator').value;
@@ -1217,7 +1196,7 @@
 
     async function refreshNearbyDashboard() {
       if (!lastNearbyPosition) {
-        $('nearbyDashboardGrid').innerHTML = '<div class="empty">未有定位資料。請先按「自動搵附近站」。</div>';
+        $('nearbyDashboardGrid').innerHTML = '<div class="empty">未有定位資料。系統會自動嘗試定位；如瀏覽器拒絕權限，請按「重新定位附近站」。</div>';
         return;
       }
 
