@@ -522,9 +522,12 @@
 
     .platform-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(260px, 1fr));
       gap: 12px;
       align-items: start;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      -webkit-overflow-scrolling: touch;
     }
 
     .platform-group {
@@ -540,9 +543,6 @@
       grid-column: 1 / -1;
     }
 
-    @media (max-width: 880px) {
-      .platform-grid { grid-template-columns: 1fr; }
-    }
 
     .platform-title {
       display: flex;
@@ -604,7 +604,6 @@
   </style>
 </head>
 <body>
-
 
   <main class="container">
     <div class="toolbar">
@@ -1098,22 +1097,83 @@
     }
 
     async function refreshDashboard() {
-      renderLoadingCards();
-      const results = await Promise.allSettled(cards.map(loadCardData));
-      const html = results.map((result, index) => {
-        const card = cards[index];
-        if (result.status === 'rejected') return renderCardShell(card, `<div class="error-box">讀取失敗：${escapeHtml(result.reason.message)}</div>`);
-        return result.value;
-      }).join('');
+      const grid = $('dashboardGrid');
+      if (!cards.length) {
+        grid.innerHTML = '<div class="empty">未有任何 Dashboard Card。</div>';
+        $('lastUpdated').textContent = new Date().toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' });
+        return;
+      }
 
-      $('dashboardGrid').innerHTML = html || '<div class="empty">未有任何 Dashboard Card。</div>';
-      initDashboardDragDrop();
+      const shellChanged = ensureCardShells('dashboardGrid', cards, renderCardShell, true);
+      if (!shellChanged) {
+        cards.forEach(card => setCardBody('dashboardGrid', card.id, '<div class="loading-box">更新中...</div>'));
+      }
+
+      const results = await Promise.allSettled(cards.map(loadCardData));
+      results.forEach((result, index) => {
+        const card = cards[index];
+        const shellHtml = result.status === 'rejected'
+          ? renderCardShell(card, `<div class="error-box">讀取失敗：${escapeHtml(result.reason.message)}</div>`)
+          : result.value;
+        updateExistingCardFromShell('dashboardGrid', card.id, shellHtml);
+      });
+
       $('lastUpdated').textContent = new Date().toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' });
     }
 
     function renderLoadingCards() {
-      $('dashboardGrid').innerHTML = cards.map(card => renderCardShell(card, '<div class="loading-box">讀取中...</div>')).join('') || '<div class="empty">未有任何 Dashboard Card。</div>';
-      initDashboardDragDrop();
+      ensureCardShells('dashboardGrid', cards, renderCardShell, true);
+    }
+
+    function getCardIdsFromGrid(gridId) {
+      return [...$(gridId).querySelectorAll('.dashboard-card[data-card-id]')].map(el => el.dataset.cardId);
+    }
+
+    function isSameCardOrder(gridId, cardList) {
+      const currentIds = getCardIdsFromGrid(gridId);
+      const expectedIds = cardList.map(card => String(card.id));
+      return currentIds.length === expectedIds.length && currentIds.every((id, index) => id === expectedIds[index]);
+    }
+
+    function ensureCardShells(gridId, cardList, shellRenderer, enableDragDrop = false) {
+      const grid = $(gridId);
+      if (!cardList.length) {
+        grid.innerHTML = '<div class="empty">未有任何 Dashboard Card。</div>';
+        return true;
+      }
+
+      if (isSameCardOrder(gridId, cardList)) return false;
+
+      grid.innerHTML = cardList.map(card => shellRenderer(card, '<div class="loading-box">讀取中...</div>')).join('');
+      if (enableDragDrop) initDashboardDragDrop();
+      return true;
+    }
+
+    function setCardBody(gridId, cardId, bodyHtml) {
+      const cardEl = $(gridId).querySelector(`.dashboard-card[data-card-id="${CSS.escape(String(cardId))}"]`);
+      const bodyEl = cardEl?.querySelector('.card-body');
+      if (bodyEl) bodyEl.innerHTML = bodyHtml;
+    }
+
+    function updateExistingCardFromShell(gridId, cardId, shellHtml) {
+      const grid = $(gridId);
+      const existing = grid.querySelector(`.dashboard-card[data-card-id="${CSS.escape(String(cardId))}"]`);
+      if (!existing) {
+        return;
+      }
+
+      const template = document.createElement('template');
+      template.innerHTML = shellHtml.trim();
+      const incoming = template.content.querySelector('.dashboard-card');
+      if (!incoming) return;
+
+      const incomingMeta = incoming.querySelector('.meta');
+      const incomingBody = incoming.querySelector('.card-body');
+      const existingMeta = existing.querySelector('.meta');
+      const existingBody = existing.querySelector('.card-body');
+
+      if (incomingMeta && existingMeta) existingMeta.innerHTML = incomingMeta.innerHTML;
+      if (incomingBody && existingBody) existingBody.innerHTML = incomingBody.innerHTML;
     }
 
     async function loadCardData(card) {
@@ -1205,18 +1265,24 @@
         await buildNearbyCards(lastNearbyPosition, radius);
       }
 
-      $('nearbyDashboardGrid').innerHTML = nearbyCards.length
-        ? nearbyCards.map(card => renderNearbyCardShell(card, '<div class="loading-box">讀取中...</div>')).join('')
-        : '<div class="empty">附近範圍內未找到可顯示的輕鐵或 KMB 站。可以加大搜尋半徑再試。</div>';
+      if (!nearbyCards.length) {
+        $('nearbyDashboardGrid').innerHTML = '<div class="empty">附近範圍內未找到可顯示的輕鐵或 KMB 站。可以加大搜尋半徑再試。</div>';
+        return;
+      }
 
-      if (!nearbyCards.length) return;
+      const shellChanged = ensureCardShells('nearbyDashboardGrid', nearbyCards, renderNearbyCardShell, false);
+      if (!shellChanged) {
+        nearbyCards.forEach(card => setCardBody('nearbyDashboardGrid', card.id, '<div class="loading-box">更新中...</div>'));
+      }
 
       const results = await Promise.allSettled(nearbyCards.map(loadNearbyCardData));
-      $('nearbyDashboardGrid').innerHTML = results.map((result, index) => {
+      results.forEach((result, index) => {
         const card = nearbyCards[index];
-        if (result.status === 'rejected') return renderNearbyCardShell(card, `<div class="error-box">讀取失敗：${escapeHtml(result.reason.message)}</div>`);
-        return result.value;
-      }).join('');
+        const shellHtml = result.status === 'rejected'
+          ? renderNearbyCardShell(card, `<div class="error-box">讀取失敗：${escapeHtml(result.reason.message)}</div>`)
+          : result.value;
+        updateExistingCardFromShell('nearbyDashboardGrid', card.id, shellHtml);
+      });
       $('lastUpdated').textContent = new Date().toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit' });
     }
 
